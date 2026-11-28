@@ -16,3 +16,6 @@ class Run(Base):
     settings: Mapped[dict] = mapped_column(JSON)
     result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     error: Mapped[str | None] = mapped_column(Text)
+    # Registry keys of the combined groups whose remainder entered this fit.
+    # Export is suspended while any of them is a registered conflict.
+    used_group_keys: Mapped[list] = mapped_column(JSON, default=list)

@@ -2,9 +2,19 @@
 
 from math import exp
 
-from .diagnostics import day_audit, holdout_scores, planned_batch_summary, planned_comparisons
+from .diagnostics import (
+    day_audit,
+    group_audit_rows,
+    group_usage,
+    holdout_scores,
+    measured_rows,
+    planned_batch_summary,
+    planned_comparisons,
+    split_sides,
+)
+from .groups import audit_groups
 from .model import Fit, Partition
-from .records import FEATURES, FIELDS
+from .records import FEATURES, FIELDS, group_members
 
 
 ORDER_LABELS = {key: FIELDS[key] for key in ("id", "work_date", "prep_batch")}
@@ -16,11 +26,17 @@ def _table(key: str, title: str, labels: dict, rows: list[dict]) -> dict:
 
 
 def build_report(split: Partition, fitted: Fit) -> dict:
-    estimates = fitted.predict(split.holdout)
-    scores = holdout_scores(split.holdout, fitted, estimates)
+    measured = measured_rows(split.holdout)
+    estimates = fitted.predict(measured)
+    scores = holdout_scores(measured, fitted, estimates)
     planning = planned_comparisons(split.planned, fitted)
     over_plan = sum(row["gap_hours"] > 0 for row in planning)
     out_of_range = sum(row["extrapolated_features"] != "无" for row in planning)
+
+    sides = split_sides(split)
+    history = split.train + split.holdout + split.excluded
+    group_rows = group_audit_rows(history, sides)
+    usage = group_usage(audit_groups(history), sides, group_members(history))
 
     comparisons = [{"method": s.name, "mae_hours": s.mae, "gamma_deviance": s.gamma_deviance} for s in scores]
     residuals = [
@@ -33,7 +49,7 @@ def build_report(split: Partition, fitted: Fit) -> dict:
             "residual_hours": row["dry_hours"] - estimate,
             "planned_hours": row["planned_hours"],
         }
-        for row, estimate in zip(split.holdout, estimates, strict=True)
+        for row, estimate in zip(measured, estimates, strict=True)
     ]
     coefficients = [
         {
@@ -72,6 +88,12 @@ def build_report(split: Partition, fitted: Fit) -> dict:
             "feature": "工艺条件", "log_coefficient": "标准化对数系数", "mean_multiplier": "每增一个训练标准差的均值倍数",
             "training_sd": "训练标准差", "training_min": "训练最小值", "training_max": "训练最大值",
         }, coefficients),
+        _table("combined_groups", "合记工时核算", {
+            "group_id": "合记组", "side": "归属", "source_order": "合记工时工单", "prep_batch": FIELDS["prep_batch"],
+            "combined_pieces": "合并件数", "total_hours": "合记总工时", "measured_orders": "已逐件实测件数",
+            "measured_hours": "已测工时合计", "remaining_orders": "余件数", "remaining_hours": "余件总工时",
+            "used_combined": "合记工时入模", "group_status": "合记状态",
+        }, group_rows),
     ]
     warnings = []
     if split.excluded:
@@ -81,13 +103,21 @@ def build_report(split: Partition, fitted: Fit) -> dict:
         warnings.append(f"{out_of_range} 条待排班工单超出训练中至少一项工艺范围，发放排班前请核对测读条件。")
     if not split.planned:
         warnings.append("本次来源没有待排班工单，排班对照表为空。")
+    if usage["disabled"]:
+        warnings.append(
+            f"{len(usage['disabled'])} 个合记组仍有未测件但合记总工时已不留正余量，"
+            "已停用该组合记工时，仅按逐件实测入模。"
+        )
+    if any(row["side"] == "留出" and row["group_status"] == "合记启用" for row in group_rows):
+        warnings.append("有合记组整体归入留出侧，其合记余量不参与拟合，留出按逐件实测评分。")
     if any(fitted.scaler.var_ == 0):
         warnings.append("训练期有工艺条件保持恒定，本次数据无法估计该条件变化带来的影响。")
 
+    scored = f"{len(measured)} 条逐件实测工单" if len(measured) != len(split.holdout) else f"{len(split.holdout)} 条留出工单"
     return {
         "summary": (
             f"用 {len(split.train)} 条较早完工工单拟合对数链接 Gamma 回归。"
-            f"{split.holdout[0]['work_date']} 至 {split.holdout[-1]['work_date']} 的 {len(split.holdout)} 条留出工单"
+            f"{split.holdout[0]['work_date']} 至 {split.holdout[-1]['work_date']} 的 {scored}"
             f"平均绝对误差为 {scores[0].mae:.2f} 小时。{len(planning)} 条待排班工单中有 {over_plan} 条估时超过预留。"
         ),
         "metrics": {
@@ -97,6 +127,7 @@ def build_report(split: Partition, fitted: Fit) -> dict:
             "留出平均 Gamma 偏差": round(scores[0].gamma_deviance, 6),
             "超预留计划数": over_plan,
         },
+        "group_usage": usage,
         "tables": tables,
         "warnings": warnings,
     }

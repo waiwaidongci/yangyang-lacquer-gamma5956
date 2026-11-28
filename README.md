@@ -24,6 +24,7 @@ API 默认监听 `127.0.0.1:19344`。接口文档在 `/api/docs`，机器可读�
 2. `GET /api/spec` 查看 CSV 列、参数和结果口径。`GET /api/datasets` 查找演示台账，或用 `POST /api/datasets` 提交带 `name`、`csv` 的 JSON。
 3. `POST /api/runs` 提交 `dataset_id`、`label` 和可选的 `settings`。响应包含运行 ID 及最终状态。`GET /api/runs/{id}` 返回业务指标、表格或失败原因。
 4. 负责人调用 `POST /api/runs/{id}/review`，提交 `decision`（`approved` 或 `rejected`）和 `note`。批准后可通过 `GET /api/runs/{id}/export/{table_key}` 下载业务表。表名和字段从运行结果取得。
+5. 旧批合记工时可在 CSV 末尾追加 `group_id`、`piece_count`（`total_hours` 可选）三列；合记余量与逐件实测的入模口径见 [BUSINESS.md](BUSINESS.md)。曾用过现已冲突的合记工时估时，列表与详情返回 `export_suspended: true`，导出返回 409，须用补录台账重算并重新复核后恢复。
 
 ## 代码与配置
 

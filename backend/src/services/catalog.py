@@ -3,8 +3,11 @@ import json
 
 from sqlalchemy import select
 
+from src.config.database import begin_write
 from src.domain.project import normalize_rows, SPEC
+from src.domain.records import GROUP_COLUMNS
 from src.models.dataset import Dataset
+from src.services import conflicts
 from src.utils.csv_files import read_rows
 
 
@@ -29,10 +32,24 @@ def add_dataset(session, name, rows, owner):
     dataset = Dataset(name=name, rows=normalized, checksum=hashlib.sha256(encoded).hexdigest(), created_by=owner)
     session.add(dataset)
     session.flush()
+    # A backfill can reveal a combined-hours conflict on its own.  Register it
+    # at import so an estimate approved against the earlier ledger is suspended
+    # even before anyone reruns the analysis.
+    conflicts.register_keys(session, dataset.id, conflicts.keys_for_rows(normalized))
     return dataset
 
 
 def import_dataset(session, payload, owner):
-    dataset = add_dataset(session, payload.name, read_rows(payload.csv, SPEC['columns']), owner)
-    session.commit()
+    with conflicts.LOCK:
+        begin_write(session)
+        try:
+            dataset = add_dataset(
+                session, payload.name,
+                read_rows(payload.csv, SPEC['columns'], GROUP_COLUMNS),
+                owner,
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
     return overview(dataset)

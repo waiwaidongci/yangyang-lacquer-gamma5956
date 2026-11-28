@@ -3,16 +3,25 @@ import io
 import re
 
 
-def read_rows(text, columns):
-    source = csv.DictReader(io.StringIO(text.removeprefix('\ufeff'), newline=''), strict=True)
+def read_rows(text, columns, optional=()):
+    source = csv.DictReader(io.StringIO(text.removeprefix('﻿'), newline=''), strict=True)
+    required = list(columns)
+    allowed = set(required) | set(optional)
     try:
-        if source.fieldnames != columns:
-            raise ValueError('CSV 列名和顺序应为 ' + ', '.join(columns))
+        names = source.fieldnames or []
+        if len(names) != len(set(names)):
+            raise ValueError('CSV 存在重复列名')
+        if names[:len(required)] != required:
+            raise ValueError('CSV 列名和顺序应为 ' + ', '.join(required))
+        extra = names[len(required):]
+        if not set(extra) <= allowed:
+            raise ValueError('CSV 列名和顺序应为 ' + ', '.join(required))
         rows = []
         for row in source:
             if None in row or None in row.values():
                 raise ValueError(f'CSV 第 {source.line_num} 行列数有误')
-            rows.append(row)
+            # Keep optional grouping columns only when the source supplied them.
+            rows.append({key: value for key, value in row.items() if key in allowed})
             if len(rows) > 5000:
                 raise ValueError('单个台账最多导入 5000 行')
     except csv.Error as error:
@@ -34,4 +43,4 @@ def write_rows(columns, rows):
     writer.writeheader()
     for row in rows:
         writer.writerow({key: spreadsheet_cell(value) for key, value in row.items()})
-    return '\ufeff' + buffer.getvalue()
+    return '﻿' + buffer.getvalue()

@@ -4,19 +4,28 @@ from math import isfinite
 
 from .fixtures import demo_rows as demo_rows
 from .model import chronological_split, fit_gamma
-from .records import FIELDS, normalize_rows as normalize_rows
+from .records import BASE_COLUMNS, FIELDS, GROUP_COLUMNS, GROUP_FIELDS, normalize_rows as normalize_rows
 from .reporting import build_report
 
 
 SPEC = {
-    "columns": list(FIELDS),
+    "columns": list(BASE_COLUMNS),
+    "optional_columns": list(GROUP_FIELDS),
     "fields": FIELDS,
+    "group_fields": GROUP_FIELDS,
     "settings": [
         {"key": "holdout_percent", "label": "末期作业日留出比例（%）", "default": 25, "min": 10, "max": 40, "step": 5},
         {"key": "alpha", "label": "Gamma 正则系数", "default": 0.01, "min": 0.001, "max": 1, "step": 0.001},
     ],
     "modules": {"datasets": "补漆来源台账", "runs": "拟合与时序留出", "results": "干燥估时与排班", "reviews": "排班复核与导出"},
     "limitation": "估时适用于同类漆料与干燥判定条件。超训练范围的预测须现场复核，完工仍以实测确认。",
+    "grouping": (
+        "旧批如只登记了几件的干燥工时之和，可在九列之后追加合记组、合并件数两列；"
+        "总工时写在干燥实测或另加的合计列，二选一。"
+        "合并件数大于 1 的那条为合记工时记录；晚到的逐件实测另立工单并归入同一合记组。"
+        "合记工时减去已测工时后作为余件总工时整体入模，不再均摊；余件尚存却无法留出正工时时停用该组合记工时。"
+        "同组合记与逐件记录只进入训练或留出的一侧，留出按逐件实测评分。"
+    ),
     "dataset_name": "雕版补漆工单_202611.csv",
     "recommendation": "优先核对估时超过预留的工单，按配漆批次发放等候与排班清单。",
 }
